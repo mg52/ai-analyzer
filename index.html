@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Analyzer Service UI</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+
+  <!-- React + ReactDOM -->
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+  <!-- Babel for JSX -->
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+  <style>
+    :root {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      color-scheme: light dark;
+    }
+
+    body {
+      margin: 0;
+      padding: 0;
+      background: #0f172a;
+      color: #e5e7eb;
+      display: flex;
+      justify-content: center;
+      min-height: 100vh;
+    }
+
+    .app {
+      max-width: 1000px;
+      width: 100%;
+      padding: 24px;
+    }
+
+    .card {
+      background: rgba(15, 23, 42, 0.95);
+      border-radius: 16px;
+      padding: 20px;
+      margin-bottom: 20px;
+      box-shadow: 0 20px 40px rgba(0,0,0,0.4);
+      border: 1px solid rgba(148, 163, 184, 0.2);
+      backdrop-filter: blur(10px);
+    }
+
+    h1, h2, h3 {
+      margin-top: 0;
+    }
+
+    input[type="text"], textarea {
+      width: 95%;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid #4b5563;
+      background: #020617;
+      color: #f9fafb;
+      font-size: 0.9rem;
+      margin-bottom: 10px;
+      box-sizing: border-box;
+    }
+
+    textarea {
+      min-height: 80px;
+      resize: vertical !important;
+    }
+
+    button {
+      padding: 8px 16px;
+      border-radius: 999px;
+      border: none;
+      background: #22c55e;
+      color: #020617;
+      font-weight: 600;
+      cursor: pointer;
+      margin-top: 4px;
+    }
+
+    button.delete-btn {
+      background: #ef4444;
+      margin-left: 10px;
+    }
+
+    button:disabled {
+      opacity: 0.6;
+    }
+
+    .output-box {
+      background: #111827;
+      border: 1px solid #374151;
+      padding: 10px;
+      border-radius: 8px;
+      white-space: pre-wrap;
+      margin-top: 10px;
+      max-height: 200px;
+      overflow-y: auto;
+    }
+
+    .status {
+      font-size: 0.85rem;
+      margin-top: 10px;
+      margin-bottom: 10px;
+    }
+
+    .status.error { color: #f87171; }
+    .status.success { color: #86efac; }
+
+    label {
+      font-size: 0.85rem;
+      margin-bottom: 4px;
+      display: block;
+    }
+
+    .row {
+      display: flex;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .col { flex: 1; min-width: 220px; }
+
+    .tag {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: #1e293b;
+      color: #93c5fd;
+      border: 1px solid #334155;
+      margin-right: 6px;
+      margin-bottom: 6px;
+      cursor: pointer;
+    }
+  </style>
+</head>
+
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect } = React;
+
+    function App() {
+      const [baseUrl, setBaseUrl] = useState("http://localhost:8080");
+
+      // Generate
+      const [endpoint, setEndpoint] = useState("sentiment");
+      const [taskContent, setTaskContent] = useState("sentiment analyzer");
+      const [generatedPrompt, setGeneratedPrompt] = useState("");
+      const [generateStatus, setGenerateStatus] = useState("");
+
+      // Update/Delete
+      const [updateEndpoint, setUpdateEndpoint] = useState("");
+      const [updatePromptText, setUpdatePromptText] = useState("");
+      const [updateStatus, setUpdateStatus] = useState("");
+
+      // List
+      const [promptKeys, setPromptKeys] = useState([]);
+      const [listStatus, setListStatus] = useState("");
+
+      // Analyze
+      const [analyzeEndpoint, setAnalyzeEndpoint] = useState("sentiment");
+      const [inputText, setInputText] = useState("I love this product!");
+      const [analysisScore, setAnalysisScore] = useState(null);
+      const [analysisOutput, setAnalysisOutput] = useState("");
+      const [analyzeStatus, setAnalyzeStatus] = useState("");
+
+      // Load prompts
+      const loadPromptList = async () => {
+        try {
+          setListStatus("Loading...");
+          const res = await fetch(baseUrl + "/prompts");
+          const json = await res.json();
+
+          if (res.ok) {
+            setPromptKeys(json.keys || []);
+            setListStatus("Loaded " + json.count + " keys.");
+          } else {
+            setListStatus("Error: " + JSON.stringify(json));
+          }
+        } catch (err) {
+          setListStatus("Error: " + err.message);
+        }
+      };
+
+      useEffect(() => {
+        loadPromptList();
+      }, []);
+
+      // Generate
+      const handleGenerate = async () => {
+        setGenerateStatus("Generating...");
+        setGeneratedPrompt("");
+
+        try {
+          const res = await fetch(baseUrl + "/generate", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ endpoint, content: taskContent })
+          });
+
+          const json = await res.json();
+          if (!res.ok) throw new Error(JSON.stringify(json));
+
+          setGeneratedPrompt(json.prompt);
+          setGenerateStatus("Prompt generated & saved.");
+          loadPromptList();
+        } catch (err) {
+          setGenerateStatus("Error: " + err.message);
+        }
+      };
+
+      // Update prompt
+      const handleUpdate = async () => {
+        if (!updateEndpoint.trim()) {
+          setUpdateStatus("Endpoint required.");
+          return;
+        }
+
+        setUpdateStatus("Updating...");
+        try {
+          const res = await fetch(baseUrl + "/prompt/" + updateEndpoint, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ prompt: updatePromptText })
+          });
+
+          const json = await res.json();
+          if (!res.ok) throw new Error(JSON.stringify(json));
+
+          setUpdateStatus("Updated successfully.");
+          loadPromptList();
+        } catch (err) {
+          setUpdateStatus("Error: " + err.message);
+        }
+      };
+
+      // Delete prompt
+      const handleDelete = async () => {
+        if (!updateEndpoint.trim()) {
+          setUpdateStatus("Endpoint required.");
+          return;
+        }
+        if (!confirm(`Delete prompt "${updateEndpoint}"?`)) return;
+
+        setUpdateStatus("Deleting...");
+
+        try {
+          const res = await fetch(baseUrl + "/prompt/" + updateEndpoint, {
+            method: "DELETE"
+          });
+
+          const json = await res.json();
+          if (!res.ok) throw new Error(JSON.stringify(json));
+
+          setUpdateStatus("Deleted successfully.");
+          setUpdateEndpoint("");
+          setUpdatePromptText("");
+          loadPromptList();
+        } catch (err) {
+          setUpdateStatus("Error: " + err.message);
+        }
+      };
+
+      // Analyze
+      const handleAnalyze = async () => {
+        setAnalyzeStatus("Analyzing...");
+        setAnalysisScore(null);
+        setAnalysisOutput("");
+
+        try {
+          const res = await fetch(baseUrl + "/analyze/" + analyzeEndpoint, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ content: inputText })
+          });
+
+          const text = await res.text();
+          let json = null;
+          try { json = JSON.parse(text); } catch {}
+
+          setAnalysisOutput(text);
+
+          if (!res.ok) throw new Error(text);
+
+          if (json && json.score !== undefined) {
+            setAnalysisScore(json.score);
+            setAnalyzeStatus("Success.");
+          } else {
+            setAnalyzeStatus("Response missing score.");
+          }
+        } catch (err) {
+          setAnalyzeStatus("Error: " + err.message);
+        }
+      };
+
+      return (
+        <div className="app">
+
+          <div className="card">
+            <h1>Analyzer Service Dashboard</h1>
+            <label>API Base URL</label>
+            <input
+              type="text"
+              value={baseUrl}
+              onChange={(e) => setBaseUrl(e.target.value)}
+            />
+          </div>
+
+          {/* Generate */}
+          <div className="card">
+            <h2>1. Generate Prompt</h2>
+
+            <label>Endpoint</label>
+            <input
+              type="text"
+              value={endpoint}
+              onChange={(e) => setEndpoint(e.target.value)}
+            />
+
+            <label>Task Description</label>
+            <input
+              type="text"
+              value={taskContent}
+              onChange={(e) => setTaskContent(e.target.value)}
+            />
+
+            <button onClick={handleGenerate}>Generate</button>
+
+            <div className={`status ${generateStatus.startsWith("Error") ? "error" : "success"}`}>
+              {generateStatus}
+            </div>
+
+            {generatedPrompt && <div className="output-box">{generatedPrompt}</div>}
+          </div>
+
+          {/* List + Detail + Update + Delete */}
+          <div className="card">
+            <h2>2. Stored Prompts</h2>
+            <button onClick={loadPromptList}>Refresh</button>
+            <div className="status">{listStatus}</div>
+
+            <div>
+              {promptKeys.map((key) => (
+                <div
+                  key={key}
+                  className="tag"
+                  onClick={async () => {
+                    const ep = key.replace("prompt:", "");
+                    setUpdateEndpoint(ep);
+                    setUpdateStatus("Loading...");
+
+                    try {
+                      const res = await fetch(baseUrl + "/prompt/" + ep);
+                      const json = await res.json();
+                      if (!res.ok) throw new Error(JSON.stringify(json));
+
+                      setUpdatePromptText(json.prompt);
+                      setUpdateStatus("Loaded prompt.");
+                    } catch (err) {
+                      setUpdateStatus("Error: " + err.message);
+                    }
+                  }}
+                >
+                  {key}
+                </div>
+              ))}
+            </div>
+
+            <h3 style={{ marginTop: "20px" }}>Edit Prompt</h3>
+
+            <label>Endpoint</label>
+            <input
+              type="text"
+              value={updateEndpoint}
+              onChange={(e) => setUpdateEndpoint(e.target.value)}
+              placeholder="sentiment"
+            />
+
+            <label>Prompt Text</label>
+            <textarea
+              value={updatePromptText}
+              onChange={(e) => setUpdatePromptText(e.target.value)}
+            />
+
+            <button onClick={handleUpdate}>Update</button>
+
+            <button className="delete-btn" onClick={handleDelete}>
+              Delete
+            </button>
+
+            <div
+              className={
+                "status " +
+                (updateStatus.startsWith("Error") ? "error" : "success")
+              }
+            >
+              {updateStatus}
+            </div>
+          </div>
+
+          {/* Analyze */}
+          <div className="card">
+            <h2>3. Analyze Input</h2>
+
+            <label>Endpoint</label>
+            <input
+              type="text"
+              value={analyzeEndpoint}
+              onChange={(e) => setAnalyzeEndpoint(e.target.value)}
+            />
+
+            <label>Input Text</label>
+            <textarea
+              value={inputText}
+              onChange={(e) => setInputText(e.target.value)}
+            />
+
+            <button onClick={handleAnalyze}>Analyze</button>
+
+            <div className={`status ${analyzeStatus.startsWith("Error") ? "error" : "success"}`}>
+              {analyzeStatus}
+            </div>
+
+            {analysisScore !== null && (
+              <div className="status success">
+                Score: <strong>{analysisScore}</strong>
+              </div>
+            )}
+
+            {analysisOutput && <div className="output-box">{analysisOutput}</div>}
+          </div>
+
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById("root"));
+    root.render(<App />);
+  </script>
+</body>
+</html>
